@@ -1,0 +1,124 @@
+name: Run reproducer
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_run:
+    workflows: [Build and push container]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: read
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  reproduce:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/wdconinc/root-modulemap-reproducer:latest
+      options: --privileged
+    steps:
+      - name: Activate Spack environment
+        run: |
+          . /opt/spack/share/spack/setup-env.sh
+          spack env activate /opt/spack-env
+          echo "PATH=$PATH" >> $GITHUB_ENV
+          echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH" >> $GITHUB_ENV
+
+      - name: Show ROOT version and config
+        run: |
+          . /opt/spack/share/spack/setup-env.sh
+          spack env activate /opt/spack-env
+          root-config --version
+          root-config --libdir
+          root-config --incdir
+
+      - name: Show ROOT library structure
+        run: |
+          . /opt/spack/share/spack/setup-env.sh
+          spack env activate /opt/spack-env
+          ROOT_LIB=$(root-config --libdir)
+          echo "ROOT lib dir: ${ROOT_LIB}"
+          echo ""
+          echo "=== libCore.so* symlink chain ==="
+          ls -la "${ROOT_LIB}"/libCore.so*
+          echo ""
+          echo "=== SONAME of libCore.so.6.40.02 ==="
+          readelf -d "${ROOT_LIB}/libCore.so.6.40.02" | grep SONAME || true
+          echo ""
+          echo "=== ldconfig cache entries for libCore ==="
+          ldconfig -p | grep libCore
+
+      - name: Show DT_RPATH vs DT_RUNPATH in ROOT binaries
+        run: |
+          . /opt/spack/share/spack/setup-env.sh
+          spack env activate /opt/spack-env
+          ROOT_BIN=$(root-config --bindir)
+          echo "=== root.exe DT_RPATH/DT_RUNPATH ==="
+          readelf -d "${ROOT_BIN}/root.exe" 2>/dev/null \
+            | grep -E 'RPATH|RUNPATH' || echo "(no root.exe found, trying 'root')"
+          readelf -d "$(command -v root 2>/dev/null)" 2>/dev/null \
+            | grep -E 'RPATH|RUNPATH' || true
+          echo ""
+          echo "=== libCore.so DT_RPATH/DT_RUNPATH ==="
+          ROOT_LIB=$(root-config --libdir)
+          readelf -d "${ROOT_LIB}/libCore.so" | grep -E 'RPATH|RUNPATH' || echo "(none)"
+
+      - name: Demonstrate the bug (LD_PRELOAD with fully-versioned .02 file)
+        # Preloading the real file (.6.40.02) forces dlpi_name to end in ".6.40.02",
+        # which does NOT match LIB_CORE_NAME ("libCore.so.6.40") in GetSharedLibDir().
+        # This simulates what happens when ldconfig resolves SONAME to the real file.
+        continue-on-error: true
+        run: |
+          . /opt/spack/share/spack/setup-env.sh
+          spack env activate /opt/spack-env
+          ROOT_LIB=$(root-config --libdir)
+          echo "=== Bug demonstration: LD_PRELOAD with libCore.so.6.40.02 ==="
+          echo "    (simulates ldconfig resolving SONAME to fully-versioned real file)"
+          echo ""
+          LD_PRELOAD="${ROOT_LIB}/libCore.so.6.40.02" python3 /reproducer.py 2>&1
+          EXIT=$?
+          echo ""
+          if [ $EXIT -ne 0 ]; then
+            echo "EXPECTED: reproducer.py exited with error (bug reproduced)"
+          else
+            echo "UNEXPECTED: reproducer.py succeeded — bug was NOT reproduced"
+          fi
+
+      - name: Demonstrate the fix (LD_PRELOAD with SONAME symlink)
+        # Preloading the SONAME symlink (.6.40) ensures dlpi_name ends in ".6.40",
+        # which matches LIB_CORE_NAME → GetSharedLibDir() succeeds.
+        run: |
+          . /opt/spack/share/spack/setup-env.sh
+          spack env activate /opt/spack-env
+          ROOT_LIB=$(root-config --libdir)
+          echo "=== Fix demonstration: LD_PRELOAD with SONAME symlink (libCore.so.6.40) ==="
+          echo ""
+          LD_PRELOAD="${ROOT_LIB}/libCore.so.6.40" python3 /reproducer.py 2>&1
+
+      - name: Normal operation (via DT_RPATH, if configured)
+        # When DT_RPATH is set correctly, the dynamic linker opens libCore.so.6.40
+        # (the SONAME symlink) directly, so GetSharedLibDir() matches.
+        # In the Spack+ldconfig setup this step may or may not succeed depending on
+        # how the environment is activated and whether DT_RPATH takes precedence.
+        continue-on-error: true
+        run: |
+          . /opt/spack/share/spack/setup-env.sh
+          spack env activate /opt/spack-env
+          echo "=== Normal operation (DT_RPATH / Spack env) ==="
+          python3 /reproducer.py 2>&1
+          EXIT=$?
+          echo ""
+          if [ $EXIT -eq 0 ]; then
+            echo "OK: normal operation succeeded (DT_RPATH is working correctly)"
+          else
+            echo "NOTE: normal operation failed — this confirms ldconfig is taking precedence over DT_RPATH"
+            echo "      (expected in the ldconfig-configured container)"
+          fi

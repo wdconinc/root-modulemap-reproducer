@@ -1,0 +1,9 @@
+spack:
+  specs:
+  - root@6.40.02 +python runtime_cxxmodules=on soversion=on gnuinstall=on
+  config:
+    install_tree:
+      root: /opt/spack/opt/spack
+  concretizer:
+    unify: true
+  view: /opt/view
