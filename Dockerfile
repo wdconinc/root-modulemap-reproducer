@@ -4,7 +4,9 @@
 # Reproducer for ROOT 6.40 GetSharedLibDir regression with ldconfig.
 #
 # The key setup:
-#   1. ROOT is installed by Spack with soversion=on so libCore.so.6.40.02 exists.
+#   1. ROOT is installed by Spack with cxxmodules=on (default) and soversion baked
+#      in at build time, so libCore.so.6.40 (SONAME symlink) → libCore.so.6.40.02
+#      (real file) exists.
 #   2. ROOT's lib dir is registered with ldconfig so it (not DT_RPATH) resolves
 #      the library → dlpi_name ends in ".6.40.02" → GetSharedLibDir() match fails.
 
