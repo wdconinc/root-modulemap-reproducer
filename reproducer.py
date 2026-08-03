@@ -25,8 +25,10 @@ See: https://github.com/root-project/root/issues/XXXX
 import os
 import ROOT  # noqa: F401 — importing ROOT triggers cling initialization
 
-shared_lib_dir = ROOT.TROOT.GetSharedLibDir()
-include_dir = ROOT.TROOT.GetIncludeDir()
+# PyROOT may return C++ string-like proxy objects; normalize to Python str
+# before path operations to avoid proxy arithmetic raising NotImplementedError.
+shared_lib_dir = str(ROOT.TROOT.GetSharedLibDir())
+include_dir = str(ROOT.TROOT.GetIncludeDir())
 modmap = include_dir + "/ROOT.modulemap"
 
 print(f"SharedLibDir : {shared_lib_dir!r}")
