@@ -1,10 +1,6 @@
 name: Run reproducer
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_run:
     workflows: [Build and push container]
     types: [completed]
@@ -20,11 +16,17 @@ env:
 
 jobs:
   reproduce:
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/wdconinc/root-modulemap-reproducer:latest
       options: --privileged
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
       - name: Activate Spack environment
         run: |
           . /opt/spack/share/spack/setup-env.sh
@@ -83,7 +85,7 @@ jobs:
           echo "=== Bug demonstration: LD_PRELOAD with libCore.so.6.40.02 ==="
           echo "    (simulates ldconfig resolving SONAME to fully-versioned real file)"
           echo ""
-          LD_PRELOAD="${ROOT_LIB}/libCore.so.6.40.02" python3 /reproducer.py 2>&1
+          LD_PRELOAD="${ROOT_LIB}/libCore.so.6.40.02" python3 "${GITHUB_WORKSPACE}/reproducer.py" 2>&1
           EXIT=$?
           echo ""
           if [ $EXIT -ne 0 ]; then
@@ -101,7 +103,7 @@ jobs:
           ROOT_LIB=$(root-config --libdir)
           echo "=== Fix demonstration: LD_PRELOAD with SONAME symlink (libCore.so.6.40) ==="
           echo ""
-          LD_PRELOAD="${ROOT_LIB}/libCore.so.6.40" python3 /reproducer.py 2>&1
+          LD_PRELOAD="${ROOT_LIB}/libCore.so.6.40" python3 "${GITHUB_WORKSPACE}/reproducer.py" 2>&1
 
       - name: Normal operation (via DT_RPATH, if configured)
         # When DT_RPATH is set correctly, the dynamic linker opens libCore.so.6.40
@@ -113,7 +115,7 @@ jobs:
           . /opt/spack/share/spack/setup-env.sh
           spack env activate /opt/spack-env
           echo "=== Normal operation (DT_RPATH / Spack env) ==="
-          python3 /reproducer.py 2>&1
+          python3 "${GITHUB_WORKSPACE}/reproducer.py" 2>&1
           EXIT=$?
           echo ""
           if [ $EXIT -eq 0 ]; then
