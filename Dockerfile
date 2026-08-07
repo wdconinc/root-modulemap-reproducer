@@ -51,4 +51,5 @@ RUN echo '. /opt/spack/share/spack/setup-env.sh && spack env activate /opt/spack
 COPY reproducer.py /reproducer.py
 
 WORKDIR /
-CMD ["/bin/bash"]
+ENTRYPOINT ["/bin/bash"]
+CMD []
