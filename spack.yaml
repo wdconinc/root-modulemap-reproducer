@@ -1,5 +1,6 @@
 spack:
   specs:
+  - hepmc3 +python +rootio
   - root@6.40.02 +python +cxxmodules
   config:
     install_tree:
